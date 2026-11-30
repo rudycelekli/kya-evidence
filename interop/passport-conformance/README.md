@@ -28,7 +28,7 @@ Each case starts a new process directly with no shell. The process receives one 
 {"schema":"kya.passport-conformance-input/v1","operation":"passport-history","inputs":{"history":[],"registry":"https://registry.example.test"}}
 ```
 
-Reply with exactly one UTF-8 JSON object and exit zero. Use the operation supplied in the input. A rejection is an explicit result. Unhandled errors, nonzero exits, timeouts, oversized output and contradictory output count as failures. Unsupported operations have their own outcome and cannot satisfy a refusal case.
+Reply with exactly one UTF-8 JSON object and exit zero. Stdout is limited to 1 MiB while streaming, and the default deadline is ten seconds including input and output. POSIX execution uses a separate process group for timeout and overflow cleanup. Other platforms terminate the directly launched process. Use the operation supplied in the input. A rejection is an explicit result. Unhandled errors, nonzero exits, timeouts, oversized output and contradictory output count as failures. Unsupported operations have their own outcome and cannot satisfy a refusal case.
 
 ```json
 {"schema":"kya.passport-conformance-result/v1","operation":"passport-history","status":"reject"}

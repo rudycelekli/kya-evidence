@@ -754,8 +754,16 @@
       "file": "docs/adr/0064-passport-conformance-kit.md",
       "contentDigest": "899c5c7c7fe8f2900149a153c4f925b0c0cc253e1f406a47718986552dd6dd68",
       "related": []
+    },
+    {
+      "id": "ADR-0065",
+      "title": "Enforce candidate output limits during execution",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0065-conformance-process-resource-limits.md",
+      "contentDigest": "cd6372702583ab05c46739542c77d63c4c5ca3e0e1bbe6663313803e9c32a390",
+      "related": []
     }
   ],
-  "digest": "97be33e98abbb0831fc16708b3af708582d046b50a3b1e5795abfd18050371ea",
+  "digest": "5e20d63fce3ad58949000646c9655bdb45ebadef2b43474c488594f94d965632",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
