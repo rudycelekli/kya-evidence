@@ -29,7 +29,8 @@ export function receiptObserver(input, { server, tool, routeRevision, bearer, ne
   insist(profile.credentialRef === null || (typeof bearer === 'string' && /^[\x21-\x7e]+$/.test(bearer)),
     'Receipt credential missing or invalid');
   const base = profile.url.replace(/\/$/, '');
-  return async delivery => {
+  return async inputDelivery => {
+    const delivery = JSON.parse(canonical(inputDelivery));
     const { operationId, requestDigest } = delivery;
     insist(delivery.server === server && delivery.tool === tool && delivery.routeRevision === routeRevision,
       'Receipt route differs from recorded delivery');
@@ -56,7 +57,8 @@ export function receiptObserver(input, { server, tool, routeRevision, bearer, ne
   };
 }
 
-export function verifyDownstreamReceipt(input, delivery, publicKey) {
+export function verifyDownstreamReceipt(input, inputDelivery, publicKey) {
+  const delivery = JSON.parse(canonical(inputDelivery));
   const envelope = JSON.parse(canonical(input));
   const { operationId, requestDigest, routeRevision } = delivery;
   for (const [label, value] of [['Operation ID', operationId], ['Request digest', requestDigest], ['Route revision', routeRevision]]) {

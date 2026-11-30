@@ -762,8 +762,16 @@
       "file": "docs/adr/0065-conformance-process-resource-limits.md",
       "contentDigest": "cd6372702583ab05c46739542c77d63c4c5ca3e0e1bbe6663313803e9c32a390",
       "related": []
+    },
+    {
+      "id": "ADR-0066",
+      "title": "Capture the receipt delivery binding before asynchronous fetch",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0066-capture-receipt-delivery-before-fetch.md",
+      "contentDigest": "b52d3ca68b8aac89e8f3158b7a034410cc95d29f19ca2c04f1adff79e8d61462",
+      "related": []
     }
   ],
-  "digest": "5e20d63fce3ad58949000646c9655bdb45ebadef2b43474c488594f94d965632",
+  "digest": "6847e033059564f5fcbfb20d9369648cf0403b7b1898f2e8ddec4406731074d2",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
