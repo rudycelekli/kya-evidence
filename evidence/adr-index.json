@@ -838,8 +838,16 @@
       "related": [
         "ADR-0057"
       ]
+    },
+    {
+      "id": "ADR-0075",
+      "title": "Verify checkpoint continuity from an explicit anchor",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0075-pinned-registry-checkpoint-chain.md",
+      "contentDigest": "6f8b03ca6d92de0cdd01b164866cca5214643b8c186764c7e9713a941a912db7",
+      "related": []
     }
   ],
-  "digest": "40d3bfea7b547cc45aea756eec020575bd4b35b3153152b847ca36b841cc0b09",
+  "digest": "1e8166f58166667b54c32dbfb8a424fc48da62df55f769d331e4902171dda876",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
