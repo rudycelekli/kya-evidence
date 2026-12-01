@@ -4,6 +4,7 @@ import { canonical, digest, exactKeys, insist } from '../shared/canonical.mjs';
 import { hash, identifier, keyId, text, timestamp, validateManifest, validatePublicPem } from '../identity/domain/services/validation.mjs';
 import { verifyPairedAction } from './index.mjs';
 import { verifyPassport } from '../passport/index.mjs';
+import { createRefusalJournal, refusalJournalPolicy } from './refusal-journal.mjs';
 
 function snapshot(value) {
   return JSON.parse(canonical(value));
@@ -36,6 +37,7 @@ export function openPairingGateway(filename, dependencies) {
     text(passportRegistry, 'Passport registry');
     insist(typeof readPassportHistory === 'function', 'Passport reader required');
   }
+  const refusalPolicy = refusalJournalPolicy(dependencies.refusalJournal);
   const db = new DatabaseSync(filename);
   db.exec(`
     PRAGMA busy_timeout=5000;
@@ -136,6 +138,10 @@ export function openPairingGateway(filename, dependencies) {
     }
   }
 
+  let refusals;
+  try { refusals = createRefusalJournal(db, refusalPolicy, clock, write); }
+  catch (error) { db.close(); throw error; }
+
   async function bindIdentity(session, previousKeyId) {
     // The host verifies its login session and key-possession ceremony before
     // returning this assertion. Callers cannot supply the assertion directly.
@@ -201,73 +207,86 @@ export function openPairingGateway(filename, dependencies) {
       return consumeEnrollment.run(challenge, now, now).changes === 1;
     },
     enrollIdentity(session) {
-      return bindIdentity(session);
+      return refusals.guard('ENROLLMENT_REFUSED', () => bindIdentity(session));
     },
     rotateIdentity(session, previousKeyId) {
-      hash(previousKeyId, 'Previous key ID');
-      return bindIdentity(session, previousKeyId);
+      return refusals.guard('ROTATION_REFUSED', () => {
+        hash(previousKeyId, 'Previous key ID');
+        return bindIdentity(session, previousKeyId);
+      });
     },
     issueChallenge(input) {
-      const call = captureCall(input);
-      return write(() => {
-        const route = routeFor(call);
-        const principal = identity.get(route.manifest.principal.id);
-        insist(principal, 'Enrollment required');
-        const now = timestamp(clock());
-        const challenge = randomBytes(32).toString('hex');
-        issue.run(challenge, binding(call, route, principal.key_id), now, now + 60_000);
-        return challenge;
+      return refusals.guard('CHALLENGE_REFUSED', () => {
+        const call = captureCall(input);
+        return write(() => {
+          const route = routeFor(call);
+          const principal = identity.get(route.manifest.principal.id);
+          insist(principal, 'Enrollment required');
+          const now = timestamp(clock());
+          const challenge = randomBytes(32).toString('hex');
+          issue.run(challenge, binding(call, route, principal.key_id), now, now + 60_000);
+          return challenge;
+        });
       });
     },
     async invoke(input, inputProof) {
-      const call = captureCall(input);
-      const proof = snapshot(inputProof);
-      const challenge = proof?.action?.payload?.challenge;
-      hash(challenge, 'Challenge');
-      const acceptance = write(() => {
-        const route = routeFor(call);
-        const principalId = route.manifest.principal.id;
-        const principal = identity.get(principalId);
-        const row = pending.get(challenge);
-        const now = clock();
-        const time = timestamp(now);
-        insist(principal && row && row.accepted_at === null && time >= row.issued && time < row.expires
-          && row.binding === binding(call, route, principal.key_id), 'Challenge unavailable');
-        const requestDigest = callDigest(call);
-        const verified = verifyPairedAction(proof, {
-          manifest: route.manifest, principalId, principalKeyId: principal.key_id,
-          audience: route.audience, permission: route.permission, challenge, now,
-          requestDigest, revokedKeyIds: route.revokedKeyIds,
-          revokedGrantDigests: route.revokedGrantDigests,
+      let code = 'INVALID_REQUEST';
+      const acceptance = refusals.guard(() => code, () => {
+        const call = captureCall(input);
+        const proof = snapshot(inputProof);
+        const challenge = proof?.action?.payload?.challenge;
+        hash(challenge, 'Challenge');
+        const accepted = write(() => {
+          code = 'ROUTE_REFUSED';
+          const route = routeFor(call);
+          code = 'CHALLENGE_REFUSED';
+          const principalId = route.manifest.principal.id;
+          const principal = identity.get(principalId);
+          const row = pending.get(challenge);
+          const now = clock();
+          const time = timestamp(now);
+          insist(principal && row && row.accepted_at === null && time >= row.issued && time < row.expires
+            && row.binding === binding(call, route, principal.key_id), 'Challenge unavailable');
+          const requestDigest = callDigest(call);
+          code = 'PAIRING_REFUSED';
+          const verified = verifyPairedAction(proof, {
+            manifest: route.manifest, principalId, principalKeyId: principal.key_id,
+            audience: route.audience, permission: route.permission, challenge, now,
+            requestDigest, revokedKeyIds: route.revokedKeyIds,
+            revokedGrantDigests: route.revokedGrantDigests,
+          });
+          let passportBinding;
+          if (route.passportId !== undefined) {
+            code = 'PASSPORT_REFUSED';
+            const history = snapshot(readPassportHistory(route.passportId));
+            const passport = verifyPassport(history, passportRegistry);
+            insist(passport.passportId === route.passportId && passport.agentId === verified.agentId
+              && passport.principalId === verified.principalId, 'Passport identity mismatch');
+            const pinned = knownHead.get(passport.passportId);
+            insist(!pinned || (history.length >= pinned.sequence
+              && digest(history[pinned.sequence - 1]) === pinned.head), 'Passport history rolled back or forked');
+            pinHead.run(passport.passportId, history.length, passport.head);
+            // Keep the authenticated head even when it disables this request.
+            if (passport.status !== 'active' || passport.current.fingerprint !== verified.agentKeyId
+              || passport.current.manifestDigest !== verified.manifestDigest) return null;
+            passportBinding = { passportId: passport.passportId, passportHead: passport.head };
+          }
+          const operationId = digest({
+            schema: 'kya.mcp-delivery/v1', actionDigest: verified.actionDigest, routeRevision: route.revision,
+          });
+          const audit = {
+            ...verified, ...passportBinding, challenge, requestDigest, operationId, routeRevision: route.revision,
+            server: call.server, tool: call.tool, acceptedAt: now,
+          };
+          code = 'ACCEPTANCE_REFUSED';
+          insist(consume.run(time, canonical(audit), challenge, time, time).changes === 1, 'Challenge unavailable');
+          addDelivery.run(operationId, challenge);
+          return { route, audit, call };
         });
-        let passportBinding;
-        if (route.passportId !== undefined) {
-          const history = snapshot(readPassportHistory(route.passportId));
-          const passport = verifyPassport(history, passportRegistry);
-          insist(passport.passportId === route.passportId && passport.agentId === verified.agentId
-            && passport.principalId === verified.principalId, 'Passport identity mismatch');
-          const pinned = knownHead.get(passport.passportId);
-          insist(!pinned || (history.length >= pinned.sequence
-            && digest(history[pinned.sequence - 1]) === pinned.head), 'Passport history rolled back or forked');
-          pinHead.run(passport.passportId, history.length, passport.head);
-          // Keep the authenticated head even when it disables this request.
-          if (passport.status !== 'active' || passport.current.fingerprint !== verified.agentKeyId
-            || passport.current.manifestDigest !== verified.manifestDigest) return null;
-          passportBinding = { passportId: passport.passportId, passportHead: passport.head };
-        }
-        const operationId = digest({
-          schema: 'kya.mcp-delivery/v1', actionDigest: verified.actionDigest, routeRevision: route.revision,
-        });
-        const audit = {
-          ...verified, ...passportBinding, challenge, requestDigest, operationId, routeRevision: route.revision,
-          server: call.server, tool: call.tool, acceptedAt: now,
-        };
-        insist(consume.run(time, canonical(audit), challenge, time, time).changes === 1, 'Challenge unavailable');
-        addDelivery.run(operationId, challenge);
-        return { route, audit };
+        insist(accepted, 'Passport authorization refused');
+        return accepted;
       });
-      insist(acceptance, 'Passport authorization refused');
-      const { route, audit } = acceptance;
+      const { route, audit, call } = acceptance;
       const { operationId } = audit;
       insist(transitions.run('dispatching', null, operationId, 'accepted').changes === 1, 'Delivery claim failed');
       let result;
@@ -281,12 +300,15 @@ export function openPairingGateway(filename, dependencies) {
       }
       const completedAudit = { ...audit, downstreamResponseObserved: true };
       write(() => {
-        insist(recordResponse.run(canonical(completedAudit), challenge, canonical(audit)).changes === 1,
+        insist(recordResponse.run(canonical(completedAudit), audit.challenge, canonical(audit)).changes === 1,
           'Audit update failed');
         transitions.run('response-observed', null, operationId, 'dispatching');
       });
       return { audit: completedAudit, result };
     },
+    refusalAudit: refusals.refusalAudit,
+    listRefusals: refusals.listRefusals,
+    refusalJournalStatus: refusals.refusalJournalStatus,
     readDelivery,
     listUnresolvedDeliveries({ after = '', limit = 100 } = {}) {
       if (after !== '') hash(after, 'Operation ID');

@@ -838,8 +838,16 @@
       "related": [
         "ADR-0057"
       ]
+    },
+    {
+      "id": "ADR-0074",
+      "title": "Keep a bounded metadata-only gateway refusal journal",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0074-bounded-gateway-refusal-journal.md",
+      "contentDigest": "15ff0b8a8f23f855310830711e6726025dc2e4f1cfb5dfeb6ed78ad2ab3faba2",
+      "related": []
     }
   ],
-  "digest": "40d3bfea7b547cc45aea756eec020575bd4b35b3153152b847ca36b841cc0b09",
+  "digest": "92b639c50bbd540c442926715dc1215bc9d80a0c25177973d068961b69d2de74",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
