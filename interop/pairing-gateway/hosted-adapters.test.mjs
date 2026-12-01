@@ -104,6 +104,8 @@ test('pilot runner pins the enrolled subject and Passport and returns only outco
   };
   let subject = 'different-user';
   const forwarded = [];
+  let mutateSubject = false;
+  let connections = 0;
   const adapters = {
     login(oidc, intent) {
       const now = Math.floor(Date.now() / 1000);
@@ -113,6 +115,8 @@ test('pilot runner pins the enrolled subject and Passport and returns only outco
       } };
     },
     connect() {
+      connections++;
+      if (mutateSubject) inputs.expectedSubject = subject;
       return {
         forward(server, revision, request, { operationId }) {
           forwarded.push({ server, revision, request, operationId });
@@ -123,7 +127,22 @@ test('pilot runner pins the enrolled subject and Passport and returns only outco
     },
   };
   await assert.rejects(runPilot(settings, inputs, adapters), /unexpected pilot identity/i);
+  mutateSubject = true;
+  const approvedSubject = inputs.expectedSubject;
+  await assert.rejects(runPilot(settings, inputs, adapters), /unexpected pilot identity/i);
+  inputs.expectedSubject = approvedSubject;
+  mutateSubject = false;
   assert.deepEqual(forwarded, []);
+  const beforeInvalidKey = connections;
+  await assert.rejects(runPilot(settings, { ...inputs, principalKeyFile: inputs.agentKeyFile }, adapters), /keys must differ/i);
+  assert.equal(connections, beforeInvalidKey);
+
+  let getterRead = false;
+  const accessor = { ...inputs };
+  Object.defineProperty(accessor, 'expectedSubject', { enumerable: true, get() { getterRead = true; return approvedSubject; } });
+  await assert.rejects(runPilot(settings, accessor, adapters), /accessor/i);
+  assert.equal(getterRead, false);
+
   subject = inputs.expectedSubject;
   const result = await runPilot(settings, inputs, adapters);
   assert.equal(result.resultMatched, true);

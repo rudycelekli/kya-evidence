@@ -1,7 +1,7 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { digest, exactKeys, insist, parseJson } from '../../src/shared/canonical.mjs';
+import { canonical, digest, exactKeys, insist, parseJson } from '../../src/shared/canonical.mjs';
 import { hash, identifier, keyId, text, validateManifest } from '../../src/identity/domain/services/validation.mjs';
 import { signPairedAction, signPairingGrant } from '../../src/pairing/index.mjs';
 import { mcpToolCallDigest, openPairingGateway } from '../../src/pairing/mcp-gateway.mjs';
@@ -43,9 +43,11 @@ function validateInputs(inputs) {
   identifier(inputs.permission, 'Permission');
 }
 
-export async function runPilot(settings, inputs, adapters) {
+export async function runPilot(inputSettings, inputOptions, adapters) {
+  const settings = JSON.parse(canonical(inputSettings));
+  const inputs = JSON.parse(canonical(inputOptions));
   const { oidc, mcp } = validatePilotSettings(settings);
-  const receiptProfile = adapters.receiptProfile === undefined ? undefined : validateReceiptProfile(adapters.receiptProfile);
+  const receiptProfile = adapters.receiptProfile === undefined ? undefined : validateReceiptProfile(JSON.parse(canonical(adapters.receiptProfile)));
   validateInputs(inputs);
   const manifest = validateManifest(await json(inputs.manifestFile));
   const now = Date.now();
@@ -56,8 +58,11 @@ export async function runPilot(settings, inputs, adapters) {
   const principalId = manifest.principal.id;
   const principalKey = createPrivateKey(await readFile(inputs.principalKeyFile));
   const agentKey = createPrivateKey(await readFile(inputs.agentKeyFile));
+  insist(principalKey.asymmetricKeyType === 'ed25519' && agentKey.asymmetricKeyType === 'ed25519',
+    'Pilot signing keys require Ed25519');
   const publicKey = passportPublicKey(principalKey);
   const agentFingerprint = keyId(passportPublicKey(agentKey));
+  insist(keyId(publicKey) !== agentFingerprint, 'Principal and agent keys must differ');
   const call = { server: inputs.server, tool: mcp.tool, arguments: inputs.arguments };
   const requestDigest = mcpToolCallDigest(call);
   const route = {

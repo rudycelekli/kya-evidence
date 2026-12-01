@@ -770,8 +770,16 @@
       "file": "docs/adr/0066-capture-receipt-delivery-before-fetch.md",
       "contentDigest": "b52d3ca68b8aac89e8f3158b7a034410cc95d29f19ca2c04f1adff79e8d61462",
       "related": []
+    },
+    {
+      "id": "ADR-0067",
+      "title": "Capture approved pilot configuration before asynchronous setup",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0067-capture-hosted-pilot-trust-inputs.md",
+      "contentDigest": "64275bbe05b6aa3939d92e0215e4cf3872fc2406b5fd3c55f2e93a133563bd12",
+      "related": []
     }
   ],
-  "digest": "6847e033059564f5fcbfb20d9369648cf0403b7b1898f2e8ddec4406731074d2",
+  "digest": "e76394a88275665c8422f3841439de956beb7a72bc2ff1abc54e81764655c0ad",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
