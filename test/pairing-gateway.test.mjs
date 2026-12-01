@@ -20,6 +20,123 @@ const call = { server: 'local:files', tool: 'read_file', arguments: { path: 'exa
 const initialTime = '2026-11-14T14:00:00.000Z';
 const pem = key => key.publicKey.export({ format: 'pem', type: 'spki' });
 
+test('refusal policies reject invalid values and executable fields before creating storage', t => {
+  const f = fixture(t);
+  for (const policy of [null, [], '', { maxEntries: 0 }, { maxEntries: 10_001 },
+    { maxPerMinute: 0 }, { retentionMs: 2_592_000_001 }, { extra: true }]) {
+    assert.throws(() => openPairingGateway(f.filename, { ...f.dependencies, refusalJournal: policy }));
+    assert.equal(existsSync(f.filename), false);
+  }
+  let invoked = false;
+  const policy = {};
+  Object.defineProperty(policy, 'maxEntries', { enumerable: true, get() { invoked = true; return 1; } });
+  assert.throws(() => openPairingGateway(f.filename, { ...f.dependencies, refusalJournal: policy }), /accessor/i);
+  assert.equal(invoked, false);
+  assert.equal(existsSync(f.filename), false);
+});
+
+test('durable refusal metadata excludes caller data and does not authorize replay', async t => {
+  const f = fixture(t), gateway = f.open();
+  t.after(() => gateway.close());
+  await gateway.enrollIdentity('fixture-login');
+  const challenge = gateway.issueChallenge(call);
+  const bad = f.makeProof(challenge);
+  bad.grant.signature = 'private-token-marker';
+  let error;
+  try { await gateway.invoke(call, bad); } catch (caught) { error = caught; }
+  assert.ok(error);
+  assert.deepEqual(gateway.refusalAudit(error), { code: 'PAIRING_REFUSED', status: 'recorded', eventId: 1 });
+  assert.deepEqual(gateway.listRefusals(), [{ eventId: 1, occurredAt: initialTime, code: 'PAIRING_REFUSED' }]);
+  assert.equal(JSON.stringify(gateway.listRefusals()).includes('private-token-marker'), false);
+  assert.equal(f.forwarded.length, 0);
+  assert.equal(gateway.readAudit(challenge), null);
+  await gateway.invoke(call, f.makeProof(challenge));
+  assert.equal(f.forwarded.length, 1);
+  await assert.rejects(gateway.invoke(call, f.makeProof(challenge)), /challenge/i);
+  assert.equal(gateway.listRefusals().at(-1).code, 'CHALLENGE_REFUSED');
+  const reopened = f.open();
+  try { assert.deepEqual(reopened.listRefusals(), gateway.listRefusals()); }
+  finally { reopened.close(); }
+});
+
+test('refusal row and append budgets persist with monotonic retention IDs', t => {
+  const f = fixture(t);
+  f.dependencies.refusalJournal = { maxEntries: 2, maxPerMinute: 3, retentionMs: 1000 };
+  const gateway = f.open(); t.after(() => gateway.close());
+  const deny = g => { try { g.issueChallenge(null); } catch (error) { return error; } };
+  for (let i = 0; i < 3; i++) deny(gateway);
+  assert.deepEqual(gateway.listRefusals().map(x => x.eventId), [2, 3]);
+  assert.equal(gateway.refusalAudit(deny(gateway)).status, 'rate-limited');
+  assert.equal(gateway.refusalJournalStatus().rateLimited, 1);
+  const second = f.open();
+  try { assert.equal(second.refusalAudit(deny(second)).status, 'rate-limited'); }
+  finally { second.close(); }
+  f.setTime('2026-11-14T14:01:00.000Z');
+  deny(gateway);
+  assert.deepEqual(gateway.listRefusals(), [{ eventId: 4, occurredAt: '2026-11-14T14:01:00.000Z', code: 'CHALLENGE_REFUSED' }]);
+  assert.deepEqual(gateway.listRefusals({ after: 4 }), []);
+  f.setTime(initialTime);
+  assert.equal(gateway.refusalAudit(deny(gateway)).status, 'unavailable');
+  assert.equal(gateway.refusalJournalStatus().unavailable, 1);
+  assert.throws(() => gateway.listRefusals(), /clock rolled back/);
+  assert.throws(() => gateway.listRefusals({ after: -1 }), /pagination/);
+  assert.equal(f.forwarded.length, 0);
+});
+
+test('refusal storage faults and immutable exceptions preserve the exact original refusal', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const f = fixture(t);
+  const original = Object.freeze(new Error('sensitive-identity-marker'));
+  const g = openPairingGateway(f.filename, { ...f.dependencies, resolveRoute: () => { throw original; } });
+  t.after(() => g.close());
+  const db = new DatabaseSync(f.filename);
+  db.exec("CREATE TRIGGER refusal_full BEFORE INSERT ON gateway_refusal BEGIN SELECT RAISE(ABORT, 'fixture full'); END;");
+  assert.throws(() => g.issueChallenge(call), error => error === original);
+  assert.deepEqual(g.refusalAudit(original), { code: 'CHALLENGE_REFUSED', status: 'unavailable', eventId: null });
+  assert.equal(g.refusalJournalStatus().unavailable, 1);
+  assert.deepEqual(g.listRefusals(), []);
+  db.close();
+  const primitive = openPairingGateway(f.filename + '.primitive', { ...f.dependencies, resolveRoute: () => { throw 'primitive-fixture'; } });
+  t.after(() => primitive.close());
+  assert.throws(() => primitive.issueChallenge(call), error => error === 'primitive-fixture');
+  assert.equal(primitive.refusalAudit('primitive-fixture'), null);
+  assert.equal(primitive.listRefusals().length, 1);
+});
+
+test('downstream delivery failures do not enter the authorization refusal journal', async t => {
+  const f = fixture(t);
+  const failure = new Error('downstream-private-marker');
+  f.dependencies.forward = () => { throw failure; };
+  const gateway = f.open(); t.after(() => gateway.close());
+  await gateway.enrollIdentity('fixture-login');
+  const challenge = gateway.issueChallenge(call);
+  await assert.rejects(gateway.invoke(call, f.makeProof(challenge)), error => error === failure);
+  assert.deepEqual(gateway.listRefusals(), []);
+  assert.equal(gateway.refusalAudit(failure), null);
+  assert.equal(gateway.listUnresolvedDeliveries()[0].state, 'unknown');
+});
+
+test('concurrent refusal writers share one durable append budget', async t => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const f = fixture(t);
+  f.dependencies.refusalJournal = { maxEntries: 3, maxPerMinute: 3, retentionMs: 1000 };
+  const gateway = f.open(); t.after(() => gateway.close());
+  const script = `
+    import { openPairingGateway } from './src/pairing/mcp-gateway.mjs';
+    const [filename, policy, now] = JSON.parse(process.argv[1]);
+    const g = openPairingGateway(filename, { refusalJournal: policy, clock: () => now });
+    for(let i=0;i<3;i++){try{g.issueChallenge(null);}catch{}}
+    g.close();
+  `;
+  await Promise.all([1, 2].map(() => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script,
+    JSON.stringify([f.filename, f.dependencies.refusalJournal, initialTime])], { cwd: new URL('..', import.meta.url) })));
+  assert.equal(gateway.listRefusals().length, 3);
+  let error;
+  try { gateway.issueChallenge(null); } catch (caught) { error = caught; }
+  assert.equal(gateway.refusalAudit(error).status, 'rate-limited');
+});
+
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'kya-gateway-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

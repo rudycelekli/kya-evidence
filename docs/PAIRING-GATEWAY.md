@@ -1,5 +1,15 @@
 # SQLite pairing gateway for MCP
 
+## Inspect refusal metadata
+
+The gateway records rejected enrollment, rotation, challenge and pre-acceptance invocation attempts in a separate metadata-only journal. Rows contain `eventId`, `occurredAt` and a fixed validation-stage `code`. They contain no caller identifiers, proof or argument hashes, token values, raw claims, or error messages. Successful acceptance and downstream delivery errors use the existing audit/delivery records.
+
+Use the trusted-host APIs `listRefusals({ after: 0, limit: 100 })`, `refusalAudit(caughtError)` and `refusalJournalStatus()`. Error correlation is connection-local and works with the exact caught object without modifying it. Primitive thrown values have no per-error correlation. The original refusal is rethrown even when the journal is rate limited or unavailable; those outcomes are exposed in correlation/status. Operator status counters are since-open, while row storage and the shared append budget persist across restarts.
+
+Optional `refusalJournal` settings are `maxEntries` (default 1,000, maximum 10,000), `retentionMs` (default 24 hours, maximum 30 days), and `maxPerMinute` (default 120, maximum 10,000). All values must be positive safe integers. Retention pruning happens on the next journal read or refusal attempt. Generated event IDs are not reused after pruning. A clock older than the persisted watermark makes journal storage unavailable; it never permits the rejected action.
+
+These are row and append budgets, not a total disk, CPU or SQLite-lock quota. Deletion does not securely erase SQLite/WAL/backup pages. Deployments still need ingress controls, physical storage limits and backup retention, and hosts sharing one database must use the same trusted policy. No public operator endpoint is provided. This metadata supports operational correlation rather than complete forensic request reconstruction. See [ADR-0074](adr/0074-bounded-gateway-refusal-journal.md).
+
 The experimental `kya-evidence/pairing/mcp-gateway` export runs on maintained Node 22 and 24 releases with `node:sqlite`. It binds an MCP tool call to a verified principal–agent pairing and commits acceptance before it forwards. Give each gateway deployment a private persistent volume and a single shared SQLite database on a local filesystem.
 
 ## Connect an MCP client

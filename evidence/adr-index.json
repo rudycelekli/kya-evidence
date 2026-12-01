@@ -840,6 +840,14 @@
       ]
     },
     {
+      "id": "ADR-0074",
+      "title": "Keep a bounded metadata-only gateway refusal journal",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0074-bounded-gateway-refusal-journal.md",
+      "contentDigest": "15ff0b8a8f23f855310830711e6726025dc2e4f1cfb5dfeb6ed78ad2ab3faba2",
+      "related": []
+    },
+    {
       "id": "ADR-0075",
       "title": "Verify checkpoint continuity from an explicit anchor",
       "status": "Implemented locally; review pending",
@@ -848,6 +856,6 @@
       "related": []
     }
   ],
-  "digest": "1e8166f58166667b54c32dbfb8a424fc48da62df55f769d331e4902171dda876",
+  "digest": "41ccce24ea51bfdfb7630c37a9c15d68da2786aad50129f4d903d3e3fe2412f6",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
