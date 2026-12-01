@@ -5,6 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import Ajv from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { boundedHttpFetch } from './bounded-http.mjs';
 import { canonical, digest, insist } from '../../src/shared/canonical.mjs';
 import { hash } from '../../src/identity/domain/services/validation.mjs';
 import { mcpToolCallDigest } from '../../src/pairing/mcp-gateway.mjs';
@@ -106,12 +107,13 @@ export async function openPilotMcp(inputSettings, {
     'Pilot MCP endpoint requires HTTPS');
   insist(bearer === undefined || (typeof bearer === 'string' && /^[\x21-\x7e]+$/.test(bearer)), 'Invalid MCP credential');
   const client = new Client({ name: 'kya-hosted-pilot', version: '0.1.0' });
+  const limitedFetch = boundedHttpFetch(networkFetch);
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: bearer === undefined ? {} : { headers: { authorization: 'Bearer ' + bearer } },
     fetch(input, init) {
       const target = new URL(input instanceof Request ? input.url : input);
       insist(target.href === endpoint.href, 'MCP transport attempted an unpinned endpoint');
-      return networkFetch(input, { ...init, redirect: 'error' });
+      return limitedFetch(input, { ...init, redirect: 'error' });
     },
     reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1,
       maxReconnectionDelay: 1, reconnectionDelayGrowFactor: 1 },

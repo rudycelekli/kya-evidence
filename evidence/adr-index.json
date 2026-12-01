@@ -786,8 +786,16 @@
       "file": "docs/adr/0068-validate-approved-mcp-input-schema.md",
       "contentDigest": "fa2c02e91534bb7cf53011a7bd9ae5e440edb2fad154f68ad44c15d69d52a5b6",
       "related": []
+    },
+    {
+      "id": "ADR-0071",
+      "title": "Bound hosted MCP HTTP response resources",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0071-bound-hosted-mcp-http-responses.md",
+      "contentDigest": "9d5911a7ee891a1eebff69d3c7f01ebfc17d8ff44ccde8802b987a875141e73d",
+      "related": []
     }
   ],
-  "digest": "a29b5e1b813b3bbe462da40fb4e0ee5bdb9c4212c2a8dd83e1a73987b4b3fcb9",
+  "digest": "50650a5e1efce57c861e4022250807acd96f731f3532069f973af64efb7913b8",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }

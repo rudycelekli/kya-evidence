@@ -2,9 +2,11 @@
 
 **Goal.** A relying party can discover an agent, verify its registered controller and exact revision, determine current signing authority, authorize one exact action, and reconstruct the decision after faults or key changes. A 10/10 rating requires reproducible engineering evidence and independent operational evidence in every workstream. The [readiness ledger](WORLD-CLASS-STATUS.md) remains the broader project tracker.
 
+See the [current premortem and execution queue](WORLD-CLASS-PREMORTEM.md) for code-grounded failure scenarios and acceptance gates.
+
 ## Baseline and execution order
 
-The Passport registry stores signed lifecycle events and keeps historical fingerprint lookups. Recoverable passports commit an offline recovery key at registration. The gateway now journals delivery and reconciles operator-verified terminal receipts. Per-passport signed checkpoints and durable mirrors provide bounded freshness and local rollback protection. The MCP gateway verifies an exact call, avoids replay on one SQLite host, and can require the active Passport. Each gateway retains a local head pin across restarts. Independent witnesses and first-use freshness remain future work. Loopback OIDC and MCP tests use a synthetic identity and tool. This plan treats independent review, external integration and calibration as acceptance evidence to collect.
+The Passport registry stores signed lifecycle events and keeps historical fingerprint lookups. Recoverable passports commit an offline recovery key at registration. The gateway now journals delivery and reconciles operator-verified terminal receipts. Per-passport signed checkpoints and durable mirrors provide bounded freshness and local rollback protection. The MCP gateway verifies an exact call, avoids replay on one SQLite host, and can require the active Passport. Each gateway retains a local head pin across restarts. Witnessed registry checkpoints, lookup proofs and operator recovery mechanisms are implemented. Independently administered witness deployments and binding fresh remote checkpoints into gateway authorization remain unverified. Loopback OIDC and MCP tests use a synthetic identity and tool. This plan treats independent review, external integration and calibration as acceptance evidence to collect.
 
 ### 1. Prove the trust chain in an approved pilot
 
