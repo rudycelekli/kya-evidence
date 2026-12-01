@@ -12,11 +12,20 @@ const groups = [
     ['checkpoint continuity omitted', text => text.replace(
       '    insist(i === 0\n      ? checkpoint.epoch === pin.epoch && checkpointDigest === pin.checkpointDigest\n      : checkpoint.epoch === pin.epoch + 1 && checkpoint.previous === pin.checkpointDigest,', '    insist(true,')],
     ['untrusted chain captured before policy', text => text.replace('  const chain = JSON.parse(canonical(input));\n', '')
-      .replace('  const trust = JSON.parse(canonical(inputTrust));',
-        '  const chain = JSON.parse(canonical(input));\n  const trust = JSON.parse(canonical(inputTrust));')],
-    ['original mutable lookup query used', text => text.replace(
+      .replace('export function verifyRegistryCheckpointChain(input, inputTrust, now) {\n  const trust = JSON.parse(canonical(inputTrust));',
+        'export function verifyRegistryCheckpointChain(input, inputTrust, now) {\n  const chain = JSON.parse(canonical(input));\n  const trust = JSON.parse(canonical(inputTrust));')],
+    ['legacy witness policy snapshot omitted', text => text.replace(
+      'export function verifyRegistryEndorsements(signed, endorsements, inputTrust, now) {\n  const trust = JSON.parse(canonical(inputTrust));',
+      'export function verifyRegistryEndorsements(signed, endorsements, inputTrust, now) {\n  const trust = inputTrust;')],
+    ['legacy mutable lookup query used', text => text.replace(
       'verifyPassportRegistryLookup(capturedQuery, capturedProof, checkpoint.root, checkpoint.count)',
       'verifyPassportRegistryLookup(query, proof, checkpoint.root, checkpoint.count)')],
+    ['chain mutable lookup query used', text => {
+      const at = text.indexOf('export function verifyWitnessedLookupChain(');
+      return text.slice(0, at) + text.slice(at).replace(
+        'verifyPassportRegistryLookup(capturedQuery, capturedProof, checkpoint.root, checkpoint.count)',
+        'verifyPassportRegistryLookup(query, proof, checkpoint.root, checkpoint.count)');
+    }],
   ] },
   { test: 'test/pairing-gateway.test.mjs', target: 'src/pairing/refusal-journal.mjs', mutants: [
     ['refusal row cap omitted', text => text.replaceAll('trim.run(policy.maxEntries);', '')],

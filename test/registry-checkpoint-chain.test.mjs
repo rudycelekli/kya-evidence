@@ -5,7 +5,7 @@ import { digest, keyId } from '../src/index.mjs';
 import { passportId, passportPublicKey, signPassportEvent } from '../src/passport/index.mjs';
 import { buildPassportRegistryIndex } from '../src/passport/registry-proof.mjs';
 import { registryCheckpointBytes, registryWitnessBytes, signRegistryStatement,
-  verifyRegistryEndorsements, verifyRegistryCheckpointChain, verifyWitnessedLookupChain,
+  verifyRegistryEndorsements, verifyRegistryCheckpointChain, verifyWitnessedLookup, verifyWitnessedLookupChain,
 } from '../src/passport/registry-checkpoint.mjs';
 
 const registry = 'https://registry.example.test';
@@ -33,6 +33,32 @@ const second = link(2, digest(first.signed.checkpoint), '2026-11-30T12:02:00.000
 const third = link(3, digest(second.signed.checkpoint), '2026-11-30T12:05:00.000Z', '2026-11-30T12:07:00.000Z');
 const anchored = { ...trust, checkpointPin: { epoch: 1, checkpointDigest: digest(first.signed.checkpoint) } };
 const chain = [first, second, third];
+
+test('legacy endorsements capture approved witnesses before visiting the signed packet', () => {
+  const attackers = [controller, agent];
+  const approved = structuredClone(trust);
+  const malicious = new Proxy(third.signed, { ownKeys(target) {
+    approved.witnessPublicKeys = attackers.map(passportPublicKey);
+    return Reflect.ownKeys(target);
+  } });
+  const endorsements = attackers.map(key => ({ witnessId: keyId(passportPublicKey(key)),
+    checkpointDigest: digest(third.signed.checkpoint),
+    signature: signRegistryStatement(registryWitnessBytes(third.signed.checkpoint), key) }));
+  assert.throws(() => verifyRegistryEndorsements(malicious, endorsements, approved, now), /mismatch/);
+  assert.deepEqual(approved.witnessPublicKeys, attackers.map(passportPublicKey));
+});
+
+test('legacy lookup captures approved query before visiting the signed packet', () => {
+  const query = { kind: 'passport', digest: event.passportId };
+  const substituted = { kind: 'fingerprint', digest: event.manifestDigest };
+  const malicious = new Proxy(third.signed, { ownKeys(target) {
+    Object.assign(query, substituted);
+    return Reflect.ownKeys(target);
+  } });
+  assert.throws(() => verifyWitnessedLookup(query, populated.prove(substituted), malicious,
+    third.endorsements, trust, now), /key mismatch/i);
+  assert.deepEqual(query, substituted);
+});
 
 test('bridges expired historical checkpoints to a fresh final checkpoint and exact lookup root', () => {
   const before = structuredClone(chain);

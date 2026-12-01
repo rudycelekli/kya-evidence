@@ -47,7 +47,8 @@ export function verifyRegistryCheckpoint(input, { registry, originPublicKey }, n
   return { checkpoint, checkpointDigest: digest(checkpoint) };
 }
 
-export function verifyRegistryEndorsements(signed, endorsements, trust, now) {
+export function verifyRegistryEndorsements(signed, endorsements, inputTrust, now) {
+  const trust = JSON.parse(canonical(inputTrust));
   const { checkpoint, checkpointDigest } = verifyRegistryCheckpoint(signed, trust, now);
   const { witnessPublicKeys, checkpointPin, minimumEpoch = 1 } = trust;
   insist(Number.isSafeInteger(minimumEpoch) && minimumEpoch >= 1 && checkpoint.epoch >= minimumEpoch,
@@ -82,9 +83,12 @@ export function verifyRegistryEndorsements(signed, endorsements, trust, now) {
 }
 
 export function verifyWitnessedLookup(query, proof, signed, endorsements, trust, now) {
-  const { checkpoint, checkpointDigest } = verifyRegistryEndorsements(signed, endorsements, trust, now);
+  const capturedTrust = JSON.parse(canonical(trust));
+  const capturedQuery = JSON.parse(canonical(query));
+  const capturedProof = JSON.parse(canonical(proof));
+  const { checkpoint, checkpointDigest } = verifyRegistryEndorsements(signed, endorsements, capturedTrust, now);
   return { checkpointDigest, epoch: checkpoint.epoch,
-    value: verifyPassportRegistryLookup(query, proof, checkpoint.root, checkpoint.count) };
+    value: verifyPassportRegistryLookup(capturedQuery, capturedProof, checkpoint.root, checkpoint.count) };
 }
 
 // Opt-in continuity policy for a fixed witness roster and an approved anchor.
