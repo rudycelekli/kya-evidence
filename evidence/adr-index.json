@@ -778,8 +778,41 @@
       "file": "docs/adr/0067-capture-hosted-pilot-trust-inputs.md",
       "contentDigest": "64275bbe05b6aa3939d92e0215e4cf3872fc2406b5fd3c55f2e93a133563bd12",
       "related": []
+    },
+    {
+      "id": "ADR-0069",
+      "title": "Freeze array membership before canonical traversal",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0069-canonical-array-membership-capture.md",
+      "contentDigest": "2a70e7e2081f84b57d8af22f63a4fed6fd0a8c20cda3be77ad9b2632efa98d32",
+      "related": [
+        "ADR-0006",
+        "ADR-0052"
+      ]
+    },
+    {
+      "id": "ADR-0070",
+      "title": "Preserve mutation admission failure observations",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0070-mutation-failure-observations.md",
+      "contentDigest": "a889fa423c0c52ea86005ba0ad2c2e3e25fb25d8c5b2232f584f4e3cf305718d",
+      "related": [
+        "ADR-0036",
+        "ADR-0051",
+        "ADR-0069"
+      ]
+    },
+    {
+      "id": "ADR-0072",
+      "title": "Require real calendar dates at evidence boundaries",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0072-real-calendar-boundaries.md",
+      "contentDigest": "68bafff4c964291f62c5029d06f4104796f88b5f91674d12fbde9c216543df13",
+      "related": [
+        "ADR-0069"
+      ]
     }
   ],
-  "digest": "e76394a88275665c8422f3841439de956beb7a72bc2ff1abc54e81764655c0ad",
+  "digest": "55d2dd3d277ac97d65276d7f7d6552a4b2b728682f2321719e29c49799879aae",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
