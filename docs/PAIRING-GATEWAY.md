@@ -67,3 +67,7 @@ Use `listUnresolvedDeliveries({ after, limit })` to find accepted, dispatching a
 The gateway keeps only the receipt digest, and reconciliation never forwards the operation again. A response-observed state indicates the adapter returned a response. Scope the operator API to authorized hosts. See [ADR-0057](adr/0057-mcp-delivery-recovery.md).
 
 For tenant configuration and public metadata validation, run the [hosted pilot preflight](HOSTED-PILOT.md).
+
+## Close an accepted operation before dispatch
+
+A process can stop after durable acceptance and before claiming dispatch. Inspect `listUnresolvedDeliveries()` and the original audit. A trusted operator may call `cancelDeliveryBeforeDispatch(operationId)` on an accepted operation. The terminal `cancelled-before-dispatch` record retains the consumed challenge and a null receipt digest. Repeating cancellation returns that record. The API refuses all other states, including dispatching and observed responses. Cancellation and dispatch contend atomically on the same SQLite row; cancellation prevents forwarding only when it wins that claim. An uncertain dispatched outcome still requires receipt reconciliation. Authorize a fresh action for any new call. See [ADR-0073](adr/0073-cancel-delivery-before-dispatch.md).

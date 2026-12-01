@@ -684,9 +684,10 @@
       "title": "Recover unknown MCP outcomes from durable delivery records",
       "status": "Implemented locally; review pending",
       "file": "docs/adr/0057-mcp-delivery-recovery.md",
-      "contentDigest": "294dcd3c159569c8c0ba35ad9d4b8d9c29c47f85e81003153bfcefb083b5d49a",
+      "contentDigest": "56461fca8159b52845d20135ae3a497a7b6628a060d5a3438c08f14810a4629d",
       "related": [
-        "ADR-0054"
+        "ADR-0054",
+        "ADR-0073"
       ]
     },
     {
@@ -827,8 +828,18 @@
       "related": [
         "ADR-0069"
       ]
+    },
+    {
+      "id": "ADR-0073",
+      "title": "Cancel accepted MCP deliveries before dispatch",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0073-cancel-delivery-before-dispatch.md",
+      "contentDigest": "27fd29f33a5e8f7aa23ef0a3c0a8faa40cd2f123c9e24fbba37f4f2476bef660",
+      "related": [
+        "ADR-0057"
+      ]
     }
   ],
-  "digest": "f95f84d4edefe6c805d8d4c8e9559ee7d0dafcee0c20d6e00e12ddaed6d7143b",
+  "digest": "40d3bfea7b547cc45aea756eec020575bd4b35b3153152b847ca36b841cc0b09",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
