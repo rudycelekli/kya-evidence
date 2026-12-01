@@ -788,14 +788,47 @@
       "related": []
     },
     {
+      "id": "ADR-0069",
+      "title": "Freeze array membership before canonical traversal",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0069-canonical-array-membership-capture.md",
+      "contentDigest": "2a70e7e2081f84b57d8af22f63a4fed6fd0a8c20cda3be77ad9b2632efa98d32",
+      "related": [
+        "ADR-0006",
+        "ADR-0052"
+      ]
+    },
+    {
+      "id": "ADR-0070",
+      "title": "Preserve mutation admission failure observations",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0070-mutation-failure-observations.md",
+      "contentDigest": "a889fa423c0c52ea86005ba0ad2c2e3e25fb25d8c5b2232f584f4e3cf305718d",
+      "related": [
+        "ADR-0036",
+        "ADR-0051",
+        "ADR-0069"
+      ]
+    },
+    {
       "id": "ADR-0071",
       "title": "Bound hosted MCP HTTP response resources",
       "status": "Implemented locally; review pending",
       "file": "docs/adr/0071-bound-hosted-mcp-http-responses.md",
       "contentDigest": "9d5911a7ee891a1eebff69d3c7f01ebfc17d8ff44ccde8802b987a875141e73d",
       "related": []
+    },
+    {
+      "id": "ADR-0072",
+      "title": "Require real calendar dates at evidence boundaries",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0072-real-calendar-boundaries.md",
+      "contentDigest": "68bafff4c964291f62c5029d06f4104796f88b5f91674d12fbde9c216543df13",
+      "related": [
+        "ADR-0069"
+      ]
     }
   ],
-  "digest": "50650a5e1efce57c861e4022250807acd96f731f3532069f973af64efb7913b8",
+  "digest": "f95f84d4edefe6c805d8d4c8e9559ee7d0dafcee0c20d6e00e12ddaed6d7143b",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
