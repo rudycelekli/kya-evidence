@@ -26,3 +26,5 @@ Operators can inspect bounded denial metadata and correlate caught error objects
 ## Validation
 
 Frozen refusal cases fail the predecessor and pass the candidate. Tests cover metadata-only persistence across reopen, original immutable and primitive exceptions, injected storage failure, denied request non-consumption, replay refusal, retention, non-reusing event IDs, durable append budgets and concurrent processes. An unsafe mutation retaining an extra row is detected by the same frozen row-cap assertion. Existing Passport rollback pins, dispatch cancellation and unknown-delivery tests remain required.
+
+The reproducible `node scripts/gateway-authority-mutations.mjs` campaign runs these new refusal and chain controls in isolated copies and is required by CI on every Node/platform job. It admits only complete baseline and candidate TAP populations through the existing mutation-result grader.

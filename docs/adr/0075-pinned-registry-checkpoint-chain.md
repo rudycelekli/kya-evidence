@@ -24,3 +24,5 @@ Remote integration has a bounded continuity primitive with proof-to-final-root b
 ## Validation
 
 Identical signed packets demonstrate that the legacy higher-epoch policy accepts a disconnected final checkpoint while the new chain rejects it. Valid archival links reach a fresh final lookup. Tests cover exact anchor replay, missing anchors, epoch gaps and wrong predecessors, expired final packets, backward and future issuance, all intermediate signatures, duplicate and missing witnesses, wrong-root lookup proofs, zero/64/65 link boundaries and repeated or reordered links. Proxy regressions attempt to replace origin/witness/anchor policy and the approved query during packet capture. Unsafe final-only and capture-order mutations must fail the frozen adversarial cases. Existing registry and witness tests remain required.
+
+The reproducible `node scripts/gateway-authority-mutations.mjs` campaign runs these new refusal and chain controls in isolated copies and is required by CI on every Node/platform job. It admits only complete baseline and candidate TAP populations through the existing mutation-result grader.

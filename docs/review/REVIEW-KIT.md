@@ -142,6 +142,7 @@ Set `HANDOVER_COMMIT` to the full 40 character handover commit id. Then run the 
 | 8a13 | `node scripts/vc-trust-mutations.mjs` | exit 0; six VC trust-input tests pass and all three membership/fingerprint/policy-capture mutations are detected. |
 | 8a14 | `node scripts/capture-binding-mutations.mjs` | exit 0; five capture binding/trust tests pass and both uncaptured-input mutations are detected. |
 | 8a15 | `node scripts/mutation-result-mutations.mjs` | exit 0; nine mutation-result admission tests pass and all three TODO/status/population grader mutations are detected. |
+| 8a16 | `node scripts/gateway-authority-mutations.mjs` | exit 0; six authority controls detect omitted checkpoint continuity, unsafe capture order/query reuse, missing refusal caps/budgets and persisted raw errors. |
 | 8b | `node scripts/adr-index.mjs` | exit 0; `{"records":75,"danglingRefs":0,"storage":"evidence/adr-index.json"}`. It rewrites that file; `git status` must stay clean afterwards. |
 | 9 | `node scripts/review-kit-check.mjs --deep` | exit 0; `"ok": true`. Confirms every number in the table below, including the harness rows. |
 
