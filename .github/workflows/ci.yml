@@ -18,6 +18,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
+      - name: Install pinned Python signature backend
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kya-test-python"
+          "$RUNNER_TEMP/kya-test-python/bin/python" -m pip install --disable-pip-version-check cryptography==50.0.2
+          echo "$RUNNER_TEMP/kya-test-python/bin" >> "$GITHUB_PATH"
       - run: node scripts/check.mjs
       - run: npm run privacy:scan
       - run: npm run privacy:scan:vectors
