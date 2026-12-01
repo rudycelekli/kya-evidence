@@ -62,11 +62,36 @@ export function openPairingGateway(filename, dependencies) {
     CREATE TABLE IF NOT EXISTS mcp_delivery (
       operation_id TEXT PRIMARY KEY, challenge TEXT NOT NULL UNIQUE REFERENCES challenge(nonce),
       state TEXT NOT NULL CHECK (state IN ('accepted', 'dispatching', 'unknown',
-        'response-observed', 'confirmed-applied', 'confirmed-not-applied')),
+        'response-observed', 'confirmed-applied', 'confirmed-not-applied', 'cancelled-before-dispatch')),
       receipt_digest TEXT
     ) STRICT;
     CREATE INDEX IF NOT EXISTS mcp_delivery_state ON mcp_delivery(state, operation_id);
   `);
+  // Older journals constrained delivery states. Migrate under the same write
+  // lock used by dispatch/cancellation so concurrent openers preserve every row.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const schema = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'mcp_delivery'").get().sql;
+    if (!schema.includes("'cancelled-before-dispatch'")) {
+      db.exec(`
+        CREATE TABLE mcp_delivery_upgrade (
+          operation_id TEXT PRIMARY KEY, challenge TEXT NOT NULL UNIQUE REFERENCES challenge(nonce),
+          state TEXT NOT NULL CHECK (state IN ('accepted', 'dispatching', 'unknown',
+            'response-observed', 'confirmed-applied', 'confirmed-not-applied', 'cancelled-before-dispatch')),
+          receipt_digest TEXT
+        ) STRICT;
+        INSERT INTO mcp_delivery_upgrade SELECT operation_id, challenge, state, receipt_digest FROM mcp_delivery;
+        DROP TABLE mcp_delivery;
+        ALTER TABLE mcp_delivery_upgrade RENAME TO mcp_delivery;
+        CREATE INDEX mcp_delivery_state ON mcp_delivery(state, operation_id);
+      `);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    db.close();
+    throw error;
+  }
   const issueEnrollment = db.prepare('INSERT INTO enrollment_challenge VALUES (?, ?, ?)');
   const consumeEnrollment = db.prepare('DELETE FROM enrollment_challenge WHERE nonce = ? AND issued <= ? AND expires > ?');
   const identity = db.prepare('SELECT * FROM identity WHERE principal = ?');
@@ -267,6 +292,17 @@ export function openPairingGateway(filename, dependencies) {
       if (after !== '') hash(after, 'Operation ID');
       insist(Number.isInteger(limit) && limit > 0 && limit <= 100, 'Invalid delivery limit');
       return unresolved.all(after, limit).map(row => readDelivery(row.operation_id));
+    },
+    cancelDeliveryBeforeDispatch(operationId) {
+      return write(() => {
+        const delivery = readDelivery(operationId);
+        insist(delivery, 'Unknown delivery');
+        if (delivery.state === 'cancelled-before-dispatch') return delivery;
+        insist(delivery.state === 'accepted', 'Delivery already claimed for dispatch');
+        insist(transitions.run('cancelled-before-dispatch', null, operationId, 'accepted').changes === 1,
+          'Delivery cancellation failed');
+        return readDelivery(operationId);
+      });
     },
     async reconcileDelivery(operationId) {
       const delivery = readDelivery(operationId);

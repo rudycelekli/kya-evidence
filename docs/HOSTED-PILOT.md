@@ -106,3 +106,7 @@ Capture the terminal delivery state and receipt digest, and ask the downstream o
 ## Approved tool argument validation
 
 The HTTP adapter validates arguments against the exact approved input schema before dispatch. It supports the MCP default JSON Schema Draft 2020-12 and explicit Draft 7 (`http://json-schema.org/draft-07/schema#` or its HTTPS alias). Unsupported dialects, unknown keywords and unresolved external references fail closed. Format assertions use ajv-formats. Defaults, type coercion and removal of additional properties are disabled; signed argument values arrive unchanged. Custom dialects need a separate compatibility review.
+
+## HTTP response resource budget
+
+The hosted MCP adapter limits each decoded HTTP response to 1 MiB, including its JSON-RPC envelope, and applies a 30-second deadline covering headers and body. JSON, SSE and error bodies share this budget. Chunked bodies and misleading Content-Length values cannot bypass the byte count. Overflow or timeout cancels the response and does not trigger an automatic tool retry. A tool may already have executed when its response fails; use the durable delivery record and receipt reconciliation. Long-lived SSE subscriptions and larger result profiles require a separate compatibility policy.

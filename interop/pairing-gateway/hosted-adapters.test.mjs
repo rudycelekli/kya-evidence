@@ -163,6 +163,9 @@ test('pilot runner pins the enrolled subject and Passport and returns only outco
 });
 
 for (const fixture of [
+  { name: 'oversized tool discovery', schema: { type: 'object' }, oversizedDiscovery: true,
+    rejected: /exceeds byte limit/ },
+  { name: 'oversized tool response', schema: { type: 'object' }, valid: {}, invalid: [], oversizedResponse: true },
   { name: 'unsupported dialect', schema: { type: 'object', $schema: 'https://example.test/custom' },
     rejected: /Unsupported pilot JSON Schema dialect/ },
   { name: 'unknown schema keyword', schema: { type: 'object', customValidation: true },
@@ -206,13 +209,14 @@ for (const fixture of [
     ],
   },
 ]) {
-  test((fixture.rejected ? 'adapter refuses ' : 'approved schema validates ') + fixture.name, async () => {
+  test((fixture.rejected || fixture.oversizedResponse ? 'adapter refuses ' : 'approved schema validates ') + fixture.name, async () => {
     const calls = [];
     const sdk = new Server({ name: 'dialect-fixture', version: '1' }, { capabilities: { tools: {} } });
-    sdk.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'fixture', inputSchema: fixture.schema }] }));
+    sdk.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'fixture', inputSchema: fixture.schema,
+      ...(fixture.oversizedDiscovery ? { description: 'x'.repeat(1_048_577) } : {}) }] }));
     sdk.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       calls.push(params.arguments);
-      return { content: [{ type: 'text', text: 'fixture' }] };
+      return { content: [{ type: 'text', text: fixture.oversizedResponse ? 'x'.repeat(1_048_577) : 'fixture' }] };
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, enableJsonResponse: true });
     await sdk.connect(transport);
@@ -242,9 +246,11 @@ for (const fixture of [
         assert.deepEqual(argumentsValue, before);
       }
       assert.deepEqual(calls, []);
-      await adapter.forward('fixture:server', '42'.repeat(32), {
+      const forwarding = adapter.forward('fixture:server', '42'.repeat(32), {
         method: 'tools/call', params: { name: 'fixture', arguments: fixture.valid },
       });
+      if (fixture.oversizedResponse) await assert.rejects(forwarding, /exceeds byte limit/);
+      else await forwarding;
       assert.deepEqual(calls, [fixture.valid]);
     } finally {
       await adapter?.close();

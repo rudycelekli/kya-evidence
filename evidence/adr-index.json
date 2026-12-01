@@ -684,9 +684,10 @@
       "title": "Recover unknown MCP outcomes from durable delivery records",
       "status": "Implemented locally; review pending",
       "file": "docs/adr/0057-mcp-delivery-recovery.md",
-      "contentDigest": "294dcd3c159569c8c0ba35ad9d4b8d9c29c47f85e81003153bfcefb083b5d49a",
+      "contentDigest": "56461fca8159b52845d20135ae3a497a7b6628a060d5a3438c08f14810a4629d",
       "related": [
-        "ADR-0054"
+        "ADR-0054",
+        "ADR-0073"
       ]
     },
     {
@@ -786,8 +787,59 @@
       "file": "docs/adr/0068-validate-approved-mcp-input-schema.md",
       "contentDigest": "fa2c02e91534bb7cf53011a7bd9ae5e440edb2fad154f68ad44c15d69d52a5b6",
       "related": []
+    },
+    {
+      "id": "ADR-0069",
+      "title": "Freeze array membership before canonical traversal",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0069-canonical-array-membership-capture.md",
+      "contentDigest": "2a70e7e2081f84b57d8af22f63a4fed6fd0a8c20cda3be77ad9b2632efa98d32",
+      "related": [
+        "ADR-0006",
+        "ADR-0052"
+      ]
+    },
+    {
+      "id": "ADR-0070",
+      "title": "Preserve mutation admission failure observations",
+      "status": "Implemented locally; same-team review pending",
+      "file": "docs/adr/0070-mutation-failure-observations.md",
+      "contentDigest": "a889fa423c0c52ea86005ba0ad2c2e3e25fb25d8c5b2232f584f4e3cf305718d",
+      "related": [
+        "ADR-0036",
+        "ADR-0051",
+        "ADR-0069"
+      ]
+    },
+    {
+      "id": "ADR-0071",
+      "title": "Bound hosted MCP HTTP response resources",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0071-bound-hosted-mcp-http-responses.md",
+      "contentDigest": "9d5911a7ee891a1eebff69d3c7f01ebfc17d8ff44ccde8802b987a875141e73d",
+      "related": []
+    },
+    {
+      "id": "ADR-0072",
+      "title": "Require real calendar dates at evidence boundaries",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0072-real-calendar-boundaries.md",
+      "contentDigest": "68bafff4c964291f62c5029d06f4104796f88b5f91674d12fbde9c216543df13",
+      "related": [
+        "ADR-0069"
+      ]
+    },
+    {
+      "id": "ADR-0073",
+      "title": "Cancel accepted MCP deliveries before dispatch",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0073-cancel-delivery-before-dispatch.md",
+      "contentDigest": "27fd29f33a5e8f7aa23ef0a3c0a8faa40cd2f123c9e24fbba37f4f2476bef660",
+      "related": [
+        "ADR-0057"
+      ]
     }
   ],
-  "digest": "a29b5e1b813b3bbe462da40fb4e0ee5bdb9c4212c2a8dd83e1a73987b4b3fcb9",
+  "digest": "40d3bfea7b547cc45aea756eec020575bd4b35b3153152b847ca36b841cc0b09",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
