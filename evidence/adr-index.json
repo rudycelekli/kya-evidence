@@ -778,8 +778,16 @@
       "file": "docs/adr/0067-capture-hosted-pilot-trust-inputs.md",
       "contentDigest": "64275bbe05b6aa3939d92e0215e4cf3872fc2406b5fd3c55f2e93a133563bd12",
       "related": []
+    },
+    {
+      "id": "ADR-0068",
+      "title": "Validate approved MCP input schemas before dispatch",
+      "status": "Implemented locally; review pending",
+      "file": "docs/adr/0068-validate-approved-mcp-input-schema.md",
+      "contentDigest": "fa2c02e91534bb7cf53011a7bd9ae5e440edb2fad154f68ad44c15d69d52a5b6",
+      "related": []
     }
   ],
-  "digest": "e76394a88275665c8422f3841439de956beb7a72bc2ff1abc54e81764655c0ad",
+  "digest": "a29b5e1b813b3bbe462da40fb4e0ee5bdb9c4212c2a8dd83e1a73987b4b3fcb9",
   "store": "portable local file; not a claim of AgentDB graph persistence"
 }
