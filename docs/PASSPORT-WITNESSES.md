@@ -23,3 +23,9 @@ A valid proof returns a sorted array of matching Passport IDs, a Passport head a
 The reference implementation verifies signatures, reconstruction, persistence, freshness and exact lookup results. It is a full snapshot protocol with a derived Merkle lookup index. Succinct global consistency proofs, independent hosted operators, recovery from lost witness state, and witness-key rotations need further work. See [ADR-0060](adr/0060-witnessed-registry-lookup.md) and the [RFC 9162 transparency log design](https://www.rfc-editor.org/rfc/rfc9162).
 
 For signed operator enrollment, lost-key replacement, and independently pinned archive restores, see [two-operator setup and recovery](WITNESS-OPERATORS.md).
+
+## Opt-in pinned checkpoint chains
+
+Use `verifyRegistryCheckpointChain(packets, trust, now)` when a relying party requires explicit checkpoint ancestry. Supply `trust.checkpointPin` and include that exact signed, endorsed anchor as the first packet. Each following packet must advance one epoch and reference the previous digest. A maximum of 64 packets and the existing canonical byte/depth bounds apply. All links use the same configured origin and witness keys. Historical links are checked at issuance; the final checkpoint must be fresh at `now`. Unknown policy options fail closed.
+
+`verifyWitnessedLookupChain(query, proof, packets, trust, now)` also binds membership or absence to the verified final root. It captures policy and the approved query before untrusted packets can change caller-owned objects. Both helpers are pure: callers remain responsible for obtaining anchors, fetching missing links, persisting monotonic pins and enforcing gateway freshness. Key/roster migration and global index append-only proofs are separate policies. The existing 48-case public Passport/authority corpus covers the established operations; targeted chain tests cover this new opt-in policy. See ADR-0075.

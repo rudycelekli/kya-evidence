@@ -53,6 +53,24 @@ export type McpDeliveryObservation =
   | { operationId: string; outcome: 'unknown'; receiptDigest: null }
   | { operationId: string; outcome: 'confirmed-applied' | 'confirmed-not-applied'; receiptDigest: string };
 
+export type McpRefusalCode = 'ENROLLMENT_REFUSED' | 'ROTATION_REFUSED' | 'CHALLENGE_REFUSED'
+  | 'INVALID_REQUEST' | 'ROUTE_REFUSED' | 'PAIRING_REFUSED' | 'PASSPORT_REFUSED' | 'ACCEPTANCE_REFUSED';
+export interface McpRefusal {
+  eventId: number;
+  occurredAt: string;
+  code: McpRefusalCode;
+}
+export interface McpRefusalAudit {
+  code: McpRefusalCode;
+  status: 'recorded' | 'rate-limited' | 'unavailable';
+  eventId: number | null;
+}
+export interface McpRefusalPolicy {
+  maxEntries?: number;
+  retentionMs?: number;
+  maxPerMinute?: number;
+}
+
 export interface GatewayDependencies<Session, Result> {
   authenticateIdentity(session: Session, previousKeyId: string | null): EnrollmentAssertion | Promise<EnrollmentAssertion>;
   resolveRoute(server: string, tool: string): McpRoute;
@@ -66,6 +84,7 @@ export interface GatewayDependencies<Session, Result> {
     readHistory(passportId: string): PassportRecord[] | null;
   };
   clock?(): string;
+  refusalJournal?: McpRefusalPolicy;
 }
 
 export interface PairingGateway<Session, Result> {
@@ -80,6 +99,14 @@ export interface PairingGateway<Session, Result> {
   cancelDeliveryBeforeDispatch(operationId: string): McpDelivery;
   reconcileDelivery(operationId: string): Promise<McpDelivery>;
   readAudit(challenge: string): McpAudit | null;
+  /** Same-error correlation is connection-local; primitive throws return null. */
+  refusalAudit(error: unknown): McpRefusalAudit | null;
+  listRefusals(options?: { after?: number; limit?: number }): McpRefusal[];
+  /** Counters are since open; the append budget is durable and shared. */
+  refusalJournalStatus(): {
+    recorded: number; rateLimited: number; unavailable: number; retainedEntries: number | null;
+    policy: Required<McpRefusalPolicy>;
+  };
   close(): void;
 }
 

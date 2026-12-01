@@ -86,3 +86,47 @@ export function verifyWitnessedLookup(query, proof, signed, endorsements, trust,
   return { checkpointDigest, epoch: checkpoint.epoch,
     value: verifyPassportRegistryLookup(query, proof, checkpoint.root, checkpoint.count) };
 }
+
+// Opt-in continuity policy for a fixed witness roster and an approved anchor.
+// Historical links establish ancestry; only the final link supplies freshness.
+export function verifyRegistryCheckpointChain(input, inputTrust, now) {
+  const trust = JSON.parse(canonical(inputTrust));
+  exactKeys(trust, ['registry', 'originPublicKey', 'witnessPublicKeys', 'checkpointPin',
+    ...(Object.hasOwn(trust, 'minimumEpoch') ? ['minimumEpoch'] : [])], 'Checkpoint chain trust');
+  const chain = JSON.parse(canonical(input));
+  insist(Array.isArray(chain) && chain.length >= 1 && chain.length <= 64, 'Invalid checkpoint chain length');
+  exactKeys(trust.checkpointPin, ['epoch', 'checkpointDigest'], 'Required checkpoint anchor');
+  hash(trust.checkpointPin.checkpointDigest, 'Checkpoint anchor digest');
+  insist(Number.isSafeInteger(trust.checkpointPin.epoch) && trust.checkpointPin.epoch >= 1,
+    'Invalid checkpoint anchor epoch');
+  const time = timestamp(now);
+  let pin = trust.checkpointPin;
+  let issued = -Infinity;
+  let result;
+  for (let i = 0; i < chain.length; i++) {
+    const entry = chain[i];
+    exactKeys(entry, ['signed', 'endorsements'], 'Witnessed checkpoint link');
+    const at = entry.signed?.checkpoint?.issuedAt;
+    const start = timestamp(at);
+    insist(start <= time && start > issued, 'Checkpoint chain issuance out of order');
+    result = verifyRegistryEndorsements(entry.signed, entry.endorsements,
+      { ...trust, checkpointPin: pin }, i === chain.length - 1 ? now : at);
+    const { checkpoint, checkpointDigest } = result;
+    insist(i === 0
+      ? checkpoint.epoch === pin.epoch && checkpointDigest === pin.checkpointDigest
+      : checkpoint.epoch === pin.epoch + 1 && checkpoint.previous === pin.checkpointDigest,
+      'Checkpoint chain does not extend pinned checkpoint');
+    pin = { epoch: checkpoint.epoch, checkpointDigest };
+    issued = start;
+  }
+  return result;
+}
+
+export function verifyWitnessedLookupChain(query, proof, chain, trust, now) {
+  const capturedTrust = JSON.parse(canonical(trust));
+  const capturedQuery = JSON.parse(canonical(query));
+  const capturedProof = JSON.parse(canonical(proof));
+  const { checkpoint, checkpointDigest } = verifyRegistryCheckpointChain(chain, capturedTrust, now);
+  return { checkpointDigest, epoch: checkpoint.epoch,
+    value: verifyPassportRegistryLookup(capturedQuery, capturedProof, checkpoint.root, checkpoint.count) };
+}
