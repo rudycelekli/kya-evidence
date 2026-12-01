@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -395,4 +395,214 @@ test('recovers an unknown delivery after a process dies during forwarding', asyn
   assert.deepEqual(reopened.listUnresolvedDeliveries(), []);
   await assert.rejects(reopened.invoke(call, proof), /challenge/i);
   assert.equal(f.forwarded.length, 0);
+});
+
+// Stop immediately before the real accepted -> dispatching SQL statement. This
+// fault injector leaves the production acceptance and forwarding code unchanged.
+async function dispatchBoundary(f, proof) {
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { DatabaseSync } from 'node:sqlite';
+    import { readSync, writeSync, writeFileSync } from 'node:fs';
+    import { openPairingGateway } from 'kya-evidence/pairing/mcp-gateway';
+    const input = JSON.parse(process.argv[1]);
+    const prepare = DatabaseSync.prototype.prepare;
+    DatabaseSync.prototype.prepare = function(sql) {
+      const statement = prepare.call(this, sql);
+      if (sql.startsWith('UPDATE mcp_delivery SET state =')) {
+        const run = statement.run.bind(statement);
+        statement.run = (...args) => {
+          if (args[0] === 'dispatching') {
+            writeSync(1, 'ready\\n');
+            readSync(0, Buffer.alloc(1), 0, 1, null);
+          }
+          return run(...args);
+        };
+      }
+      return statement;
+    };
+    const gateway = openPairingGateway(input.filename, {
+      resolveRoute: () => input.route, clock: () => input.now,
+      forward() { writeFileSync(input.filename + '.forwarded', 'once', { flag: 'wx' }); return 'fixture'; },
+    });
+    try { await gateway.invoke(input.call, input.proof); writeSync(1, 'forwarded\\n'); }
+    catch (error) { writeSync(1, 'refused:' + error.message + '\\n'); }
+    finally { gateway.close(); }
+  `, JSON.stringify({ filename: f.filename, route: f.route, now: initialTime, call, proof })], {
+    cwd: new URL('..', import.meta.url), stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let stderr = '';
+  let readyResolve;
+  let readyReject;
+  const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  child.stdout.on('data', data => {
+    output += data;
+    if (output.includes('ready\n')) readyResolve();
+  });
+  child.stderr.on('data', data => { stderr += data; });
+  const exited = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('exit', (code, signal) => {
+      if (!output.includes('ready\n')) readyReject(new Error('Dispatch child stopped before boundary: ' + stderr));
+      resolve({ code, signal, output, stderr });
+    });
+  });
+  await ready;
+  return { child, exited };
+}
+
+test('cancels a reopened accepted delivery without a receipt or another invocation', { timeout: 15_000 }, async t => {
+  const f = fixture(t);
+  const gateway = f.open();
+  await gateway.enrollIdentity('fixture-login');
+  const challenge = gateway.issueChallenge(call);
+  const proof = f.makeProof(challenge);
+  const stopped = await dispatchBoundary(f, proof);
+  const operationId = gateway.readAudit(challenge).operationId;
+  assert.equal(gateway.readDelivery(operationId).state, 'accepted');
+  stopped.child.kill('SIGKILL');
+  await stopped.exited;
+  gateway.close();
+  const reopened = f.open();
+  try {
+    const cancelled = reopened.cancelDeliveryBeforeDispatch(operationId);
+    assert.equal(cancelled.state, 'cancelled-before-dispatch');
+    assert.equal(cancelled.receiptDigest, null);
+    assert.deepEqual(reopened.cancelDeliveryBeforeDispatch(operationId), cancelled);
+    assert.deepEqual(await reopened.reconcileDelivery(operationId), cancelled);
+    assert.deepEqual(reopened.listUnresolvedDeliveries(), []);
+    assert.equal(reopened.readAudit(challenge).downstreamResponseObserved, undefined);
+    await assert.rejects(reopened.invoke(call, proof), /challenge/i);
+    assert.equal(f.forwarded.length, 0);
+    assert.throws(() => reopened.cancelDeliveryBeforeDispatch('00'.repeat(32)), /unknown delivery/i);
+  } finally { reopened.close(); }
+});
+
+test('cancellation prevents a live process paused immediately before dispatch', { timeout: 15_000 }, async t => {
+  const f = fixture(t);
+  const gateway = f.open();
+  t.after(() => gateway.close());
+  await gateway.enrollIdentity('fixture-login');
+  const challenge = gateway.issueChallenge(call);
+  const stopped = await dispatchBoundary(f, f.makeProof(challenge));
+  t.after(() => stopped.child.kill());
+  const operationId = gateway.readAudit(challenge).operationId;
+  assert.equal(gateway.cancelDeliveryBeforeDispatch(operationId).state, 'cancelled-before-dispatch');
+  stopped.child.stdin.end('g');
+  const result = await stopped.exited;
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.output, /refused:Delivery claim failed/);
+  assert.equal(gateway.readDelivery(operationId).state, 'cancelled-before-dispatch');
+});
+
+test('refuses cancellation after dispatch and preserves the observed response', async t => {
+  const f = fixture(t);
+  const gateway = f.open();
+  t.after(() => gateway.close());
+  await gateway.enrollIdentity('fixture-login');
+  const challenge = gateway.issueChallenge(call);
+  const result = await gateway.invoke(call, f.makeProof(challenge));
+  const before = gateway.readDelivery(result.audit.operationId);
+  assert.throws(() => gateway.cancelDeliveryBeforeDispatch(result.audit.operationId), /claimed for dispatch/i);
+  assert.deepEqual(gateway.readDelivery(result.audit.operationId), before);
+  assert.equal(f.forwarded.length, 1);
+});
+
+
+test('migrates a legacy delivery constraint while retaining accepted records and response records', { timeout: 15_000 }, async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const f = fixture(t);
+  const gateway = f.open();
+  await gateway.enrollIdentity('fixture-login');
+  const completedChallenge = gateway.issueChallenge(call);
+  const completed = await gateway.invoke(call, f.makeProof(completedChallenge));
+  const challenge = gateway.issueChallenge(call);
+  const stopped = await dispatchBoundary(f, f.makeProof(challenge));
+  const operationId = gateway.readAudit(challenge).operationId;
+  stopped.child.kill('SIGKILL');
+  await stopped.exited;
+  gateway.close();
+  const legacy = new DatabaseSync(f.filename);
+  const rows = legacy.prepare('SELECT * FROM mcp_delivery').all();
+  legacy.exec(`
+    DROP TABLE mcp_delivery;
+    CREATE TABLE mcp_delivery (
+      operation_id TEXT PRIMARY KEY, challenge TEXT NOT NULL UNIQUE REFERENCES challenge(nonce),
+      state TEXT NOT NULL CHECK (state IN ('accepted', 'dispatching', 'unknown',
+        'response-observed', 'confirmed-applied', 'confirmed-not-applied')),
+      receipt_digest TEXT
+    ) STRICT;
+    CREATE INDEX mcp_delivery_state ON mcp_delivery(state, operation_id);
+  `);
+  const insert = legacy.prepare('INSERT INTO mcp_delivery VALUES (?, ?, ?, ?)');
+  for (const row of rows) insert.run(row.operation_id, row.challenge, row.state, row.receipt_digest);
+  legacy.close();
+  const migrated = f.open();
+  try {
+    assert.equal(migrated.readDelivery(completed.audit.operationId).state, 'response-observed');
+    assert.equal(migrated.cancelDeliveryBeforeDispatch(operationId).state, 'cancelled-before-dispatch');
+    assert.equal(migrated.readAudit(challenge).operationId, operationId);
+  } finally { migrated.close(); }
+  const reopened = f.open();
+  try {
+    assert.equal(reopened.readDelivery(operationId).state, 'cancelled-before-dispatch');
+    assert.equal(reopened.readDelivery(completed.audit.operationId).state, 'response-observed');
+  } finally { reopened.close(); }
+});
+
+test('separate cancellation and dispatch processes race to one terminal winner', { timeout: 30_000 }, async t => {
+  const { spawn } = await import('node:child_process');
+  for (let iteration = 0; iteration < 6; iteration++) {
+    const f = fixture(t);
+    const gateway = f.open();
+    try {
+      await gateway.enrollIdentity('fixture-login');
+      const challenge = gateway.issueChallenge(call);
+      const stopped = await dispatchBoundary(f, f.makeProof(challenge));
+      t.after(() => stopped.child.kill());
+      const operationId = gateway.readAudit(challenge).operationId;
+      const canceller = spawn(process.execPath, ['--input-type=module', '-e', `
+        import { readSync, writeSync } from 'node:fs';
+        import { openPairingGateway } from 'kya-evidence/pairing/mcp-gateway';
+        const gateway = openPairingGateway(process.argv[1], {});
+        writeSync(1, 'ready\\n');
+        readSync(0, Buffer.alloc(1), 0, 1, null);
+        try { writeSync(1, gateway.cancelDeliveryBeforeDispatch(process.argv[2]).state + '\\n'); }
+        catch (error) { writeSync(1, 'refused:' + error.message + '\\n'); }
+        finally { gateway.close(); }
+      `, f.filename, operationId], { cwd: new URL('..', import.meta.url), stdio: ['pipe', 'pipe', 'pipe'] });
+      t.after(() => canceller.kill());
+      let output = '';
+      let stderr = '';
+      let readyResolve;
+      const ready = new Promise(resolve => { readyResolve = resolve; });
+      canceller.stdout.on('data', data => { output += data; if (output.includes('ready\n')) readyResolve(); });
+      canceller.stderr.on('data', data => { stderr += data; });
+      const cancelled = new Promise((resolve, reject) => {
+        canceller.on('error', reject);
+        canceller.on('exit', code => resolve(code));
+      });
+      await ready;
+      // Release competing processes together, alternating the release order.
+      const children = iteration % 2 ? [stopped.child, canceller] : [canceller, stopped.child];
+      for (const child of children) child.stdin.end('g');
+      const [dispatch, cancellationCode] = await Promise.all([stopped.exited, cancelled]);
+      assert.equal(dispatch.code, 0, dispatch.stderr);
+      assert.equal(cancellationCode, 0, stderr);
+      const delivery = gateway.readDelivery(operationId);
+      if (delivery.state === 'cancelled-before-dispatch') {
+        assert.match(output, /cancelled-before-dispatch/);
+        assert.match(dispatch.output, /refused:Delivery claim failed/);
+        assert.equal(existsSync(f.filename + '.forwarded'), false);
+        assert.equal(delivery.receiptDigest, null);
+      } else {
+        assert.equal(delivery.state, 'response-observed');
+        assert.match(output, /refused:Delivery already claimed for dispatch/);
+        assert.match(dispatch.output, /forwarded/);
+        assert.equal(readFileSync(f.filename + '.forwarded', 'utf8'), 'once');
+      }
+      assert.deepEqual(gateway.listUnresolvedDeliveries(), []);
+    } finally { gateway.close(); }
+  }
 });

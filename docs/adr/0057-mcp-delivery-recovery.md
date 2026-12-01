@@ -2,6 +2,7 @@
 
 **Status**: Implemented locally; review pending
 **Date**: 2026-11-15
+**Updated**: 2026-11-30
 
 ## Context
 
@@ -13,7 +14,7 @@ Write a delivery row atomically with acceptance and challenge consumption. Deriv
 
 Advance the row from accepted to dispatching before calling the adapter. Adapter errors mark the row unknown. A process interrupted during forwarding leaves dispatching, which also requires reconciliation. Record a returned response as response-observed atomically with the audit marker. Keep prior audits readable when they predate delivery tracking.
 
-Expose a bounded operator scan and reconciliation API. The host observer uses the original route and operation ID to establish an authenticated terminal outcome and returns an exact operation ID and receipt digest. Unknown observations preserve state. A reconciliation cannot overwrite a terminal result. No delivery path automatically redispatches. An accepted row that never entered dispatching requires operator handling and fresh authorization before any new call.
+Expose a bounded operator scan and reconciliation API. The host observer uses the original route and operation ID to establish an authenticated terminal outcome and returns an exact operation ID and receipt digest. Unknown observations preserve state. A reconciliation cannot overwrite a terminal result. No delivery path automatically redispatches. An accepted row that never entered dispatching can be atomically cancelled through the trusted host API under ADR-0073. It remains consumed and requires fresh authorization before any new call.
 
 ## Alternatives
 

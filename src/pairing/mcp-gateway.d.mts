@@ -40,7 +40,7 @@ export interface McpAudit extends VerifiedPairing {
 
 export interface McpDelivery {
   operationId: string;
-  state: 'accepted' | 'dispatching' | 'unknown' | 'response-observed' | 'confirmed-applied' | 'confirmed-not-applied';
+  state: 'accepted' | 'dispatching' | 'unknown' | 'response-observed' | 'confirmed-applied' | 'confirmed-not-applied' | 'cancelled-before-dispatch';
   receiptDigest: string | null;
   challenge: string;
   server: string;
@@ -77,6 +77,7 @@ export interface PairingGateway<Session, Result> {
   invoke(call: McpCall, proof: PairedActionProof): Promise<{ audit: McpAudit; result: Result }>;
   readDelivery(operationId: string): McpDelivery | null;
   listUnresolvedDeliveries(options?: { after?: string; limit?: number }): McpDelivery[];
+  cancelDeliveryBeforeDispatch(operationId: string): McpDelivery;
   reconcileDelivery(operationId: string): Promise<McpDelivery>;
   readAudit(challenge: string): McpAudit | null;
   close(): void;
