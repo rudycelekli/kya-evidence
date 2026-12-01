@@ -9,7 +9,10 @@ import { digest } from '../../src/index.mjs';
 import { openPilotMcp } from './hosted-adapters.mjs';
 
 test('authenticated MCP transport forwards the pinned tool and refuses a modified schema before dispatch', async () => {
-  let inputSchema = { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] };
+  let inputSchema = {
+    type: 'object', properties: { path: { type: 'string', minLength: 1 } },
+    required: ['path'], additionalProperties: false,
+  };
   const calls = [];
   const sdk = new Server({ name: 'fixture-tool', version: '1' }, { capabilities: { tools: {} } });
   sdk.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'read_fixture', inputSchema }] }));
@@ -45,6 +48,12 @@ test('authenticated MCP transport forwards the pinned tool and refuses a modifie
     await assert.rejects(adapter.forward('test:tools', '01'.repeat(32), request), /approved schema/);
     assert.deepEqual(calls, []);
     inputSchema = approvedSchema;
+    for (const args of [{}, { path: 4 }, { path: '' }, { path: 'synthetic', extra: true }]) {
+      await assert.rejects(adapter.forward('test:tools', '01'.repeat(32), {
+        ...request, params: { ...request.params, arguments: args },
+      }), /arguments do not satisfy/i);
+    }
+    assert.deepEqual(calls, []);
     const response = await adapter.forward('test:tools', '01'.repeat(32), request);
     assert.deepEqual(response.content, [{ type: 'text', text: 'fixture response' }]);
     assert.deepEqual(calls, [request.params]);
@@ -152,3 +161,96 @@ test('pilot runner pins the enrolled subject and Passport and returns only outco
   assert.deepEqual(forwarded[0].request.params, { name: 'read', arguments: inputs.arguments });
   assert.deepEqual(Object.keys(result).sort(), ['operationId', 'passportHead', 'requestDigest', 'resultDigest', 'resultMatched'].sort());
 });
+
+for (const fixture of [
+  { name: 'unsupported dialect', schema: { type: 'object', $schema: 'https://example.test/custom' },
+    rejected: /Unsupported pilot JSON Schema dialect/ },
+  { name: 'unknown schema keyword', schema: { type: 'object', customValidation: true },
+    rejected: /unknown keyword/ },
+  { name: 'external reference', schema: { type: 'object', properties: { value: { $ref: 'https://example.test/external' } } },
+    rejected: /resolve reference/ },
+  {
+    name: 'Draft 2020-12 composition',
+    schema: {
+      type: 'object',
+      allOf: [{ properties: {
+        mode: { const: 'read' },
+        path: { type: 'string' },
+        bounds: { type: 'array', prefixItems: [{ type: 'integer' }, { type: 'integer' }],
+          items: false, minItems: 2 },
+      }, required: ['mode', 'path', 'bounds'] }],
+      unevaluatedProperties: false,
+    },
+    valid: { mode: 'read', path: 'synthetic.txt', bounds: [1, 10] },
+    invalid: [
+      { mode: 'write', path: 'synthetic.txt', bounds: [1, 10] },
+      { mode: 'read', path: 'synthetic.txt', bounds: [1, '10'] },
+      { mode: 'read', path: 'synthetic.txt', bounds: [1, 10, 20] },
+      { mode: 'read', path: 'synthetic.txt', bounds: [1, 10], other: true },
+    ],
+  },
+  {
+    name: 'explicit Draft 7 references and formats',
+    schema: {
+      $schema: 'https://json-schema.org/draft-07/schema#',
+      type: 'object',
+      definitions: { email: { type: 'string', format: 'email' } },
+      properties: { email: { $ref: '#/definitions/email' }, count: { type: 'integer', default: 1 } },
+      required: ['email', 'count'], additionalProperties: false,
+    },
+    valid: { email: 'fixture@example.test', count: 1 },
+    invalid: [
+      { email: 'invalid email', count: 1 },
+      { email: 'fixture@example.test' },
+      { email: 'fixture@example.test', count: '1' },
+    ],
+  },
+]) {
+  test((fixture.rejected ? 'adapter refuses ' : 'approved schema validates ') + fixture.name, async () => {
+    const calls = [];
+    const sdk = new Server({ name: 'dialect-fixture', version: '1' }, { capabilities: { tools: {} } });
+    sdk.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'fixture', inputSchema: fixture.schema }] }));
+    sdk.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+      calls.push(params.arguments);
+      return { content: [{ type: 'text', text: 'fixture' }] };
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, enableJsonResponse: true });
+    await sdk.connect(transport);
+    const http = createServer((request, response) => transport.handleRequest(request, response));
+    await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+    let adapter;
+    try {
+      const endpoint = 'https://tool.example.test/mcp';
+      const local = 'http://127.0.0.1:' + http.address().port + '/mcp';
+      if (fixture.rejected) {
+        await assert.rejects(openPilotMcp({ url: endpoint, tool: 'fixture', schemaDigest: digest(fixture.schema) }, {
+          server: 'fixture:server', revision: '42'.repeat(32),
+          networkFetch: (_input, init) => fetch(local, init),
+        }), fixture.rejected);
+        assert.deepEqual(calls, []);
+        return;
+      }
+      adapter = await openPilotMcp({ url: endpoint, tool: 'fixture', schemaDigest: digest(fixture.schema) }, {
+        server: 'fixture:server', revision: '42'.repeat(32),
+        networkFetch: (_input, init) => fetch(local, init),
+      });
+      for (const argumentsValue of fixture.invalid) {
+        const before = structuredClone(argumentsValue);
+        await assert.rejects(adapter.forward('fixture:server', '42'.repeat(32), {
+          method: 'tools/call', params: { name: 'fixture', arguments: argumentsValue },
+        }), /arguments do not satisfy/i);
+        assert.deepEqual(argumentsValue, before);
+      }
+      assert.deepEqual(calls, []);
+      await adapter.forward('fixture:server', '42'.repeat(32), {
+        method: 'tools/call', params: { name: 'fixture', arguments: fixture.valid },
+      });
+      assert.deepEqual(calls, [fixture.valid]);
+    } finally {
+      await adapter?.close();
+      await sdk.close();
+      http.closeAllConnections();
+      await new Promise(resolve => http.close(resolve));
+    }
+  });
+}

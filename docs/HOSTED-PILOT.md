@@ -102,3 +102,7 @@ node interop/pairing-gateway/hosted-pilot.mjs /private/pilot/settings.json /priv
 ```
 
 Capture the terminal delivery state and receipt digest, and ask the downstream operator to confirm the invocation count remained one. A pending receipt leaves the outcome unresolved. Repeat the receipt lookup when authorized. See [ADR-0063](adr/0063-hosted-mcp-terminal-receipts.md).
+
+## Approved tool argument validation
+
+The HTTP adapter validates arguments against the exact approved input schema before dispatch. It supports the MCP default JSON Schema Draft 2020-12 and explicit Draft 7 (`http://json-schema.org/draft-07/schema#` or its HTTPS alias). Unsupported dialects, unknown keywords and unresolved external references fail closed. Format assertions use ajv-formats. Defaults, type coercion and removal of additional properties are disabled; signed argument values arrive unchanged. Custom dialects need a separate compatibility review.

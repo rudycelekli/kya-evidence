@@ -2,7 +2,10 @@ import { createServer } from 'node:http';
 import * as oidc from 'openid-client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { digest, insist } from '../../src/shared/canonical.mjs';
+import Ajv from 'ajv';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { canonical, digest, insist } from '../../src/shared/canonical.mjs';
 import { hash } from '../../src/identity/domain/services/validation.mjs';
 import { mcpToolCallDigest } from '../../src/pairing/mcp-gateway.mjs';
 import { oidcEnrollmentNonce } from '../../src/pairing/oidc-enrollment.mjs';
@@ -94,9 +97,10 @@ export async function receivePilotLogin(configuration, { callback, port, intent,
   }
 }
 
-export async function openPilotMcp(settings, {
+export async function openPilotMcp(inputSettings, {
   bearer, server, revision, receipts = false, networkFetch = fetch,
 }) {
+  const settings = JSON.parse(canonical(inputSettings));
   const endpoint = new URL(settings.url);
   insist(endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.hash,
     'Pilot MCP endpoint requires HTTPS');
@@ -113,6 +117,24 @@ export async function openPilotMcp(settings, {
       maxReconnectionDelay: 1, reconnectionDelayGrowFactor: 1 },
   });
 
+  let validateArguments;
+  function compileArguments(schema) {
+    const dialect = schema.$schema ?? 'https://json-schema.org/draft/2020-12/schema';
+    const draft7 = dialect === 'http://json-schema.org/draft-07/schema#'
+      || dialect === 'https://json-schema.org/draft-07/schema#';
+    insist(draft7 || dialect === 'https://json-schema.org/draft/2020-12/schema'
+      || dialect === 'https://json-schema.org/draft/2020-12/schema#', 'Unsupported pilot JSON Schema dialect');
+    const Engine = draft7 ? Ajv : Ajv2020;
+    const validator = new Engine({
+      strictSchema: true, strictTypes: false, strictTuples: false, strictRequired: false,
+      allErrors: false, coerceTypes: false, useDefaults: false, removeAdditional: false,
+    });
+    addFormats(validator);
+    // Normalize the HTTPS Draft 7 alias to the meta-schema registered by Ajv.
+    const approved = { ...schema, ...(draft7 ? { $schema: 'http://json-schema.org/draft-07/schema#' } : {}) };
+    return validator.compile(approved);
+  }
+
   async function checkTool() {
     let cursor;
     let found;
@@ -125,6 +147,7 @@ export async function openPilotMcp(settings, {
       }
       if (listed.nextCursor === undefined) {
         insist(found && digest(found.inputSchema) === settings.schemaDigest, 'MCP tool schema differs from approved schema');
+        if (!validateArguments) validateArguments = compileArguments(found.inputSchema);
         return;
       }
       insist(listed.nextCursor && listed.nextCursor !== cursor, 'Invalid MCP pagination');
@@ -141,10 +164,13 @@ export async function openPilotMcp(settings, {
     throw error;
   }
   return {
-    async forward(serverId, routeRevision, request, delivery) {
+    async forward(serverId, routeRevision, inputRequest, inputDelivery) {
+      const request = JSON.parse(canonical(inputRequest));
+      const delivery = inputDelivery === undefined ? undefined : JSON.parse(canonical(inputDelivery));
       insist(serverId === server && routeRevision === revision && request.method === 'tools/call'
         && request.params.name === settings.tool, 'MCP route differs from approved pilot route');
       await checkTool();
+      insist(validateArguments(request.params.arguments), 'MCP arguments do not satisfy the approved schema');
       const params = { name: request.params.name, arguments: request.params.arguments };
       if (receipts) {
         hash(delivery?.operationId, 'Operation ID');
